@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Brody Dugger
+# SPDX-License-Identifier: MIT
+# GIF structural markers for ngiflib. AFL dict format; \xHH are raw bytes.
+"GIF89a"
+"GIF87a"
+"\x2c"
+"\x3b"
+"\x00"
+"\x21\xf9\x04"
+"\x21\xff"
+"\x21\xfe"
+"\x21\x01"

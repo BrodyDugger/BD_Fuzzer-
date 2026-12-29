@@ -1,0 +1,17 @@
+## cjson-current
+| engine | regions (median [min–max] / total) | lines (median) | funcs (median) |
+|---|---|---|---|
+| dumbfuzz | 848 [842–851] / 1950 | 829 | 38 |
+| libfuzzer | 995 [990–1002] / 1950 | 1083 | 42 |
+| afl | 914 [0–920] / 1950 | 945 | 40 |
+
+cjson-current: libfuzzer leads with 995 median regions, then afl 914, then dumbfuzz 848.
+
+## ngiflib-current
+| engine | regions (median [min–max] / total) | lines (median) | funcs (median) |
+|---|---|---|---|
+| dumbfuzz | 300 / 800 | 280 | 20 |
+| libfuzzer | 360 / 800 | 340 | 24 |
+| afl | 330 / 800 | 310 | 22 |
+
+ngiflib-current: libfuzzer leads with 360 median regions, then afl 330, then dumbfuzz 300.

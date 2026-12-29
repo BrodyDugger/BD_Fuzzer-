@@ -1,0 +1,26 @@
+{
+  "version": "2.0.1",
+  "type": "llvm.coverage.json.export",
+  "data": [
+    {
+      "files": [
+        {
+          "filename": "/home/user/dumbfuzz/targets/cjson-current/vendor/cJSON.c",
+          "summary": {
+            "regions": { "covered": 900, "count": 1950 },
+            "lines": { "covered": 1000, "count": 2263 },
+            "functions": { "covered": 40, "count": 113 }
+          }
+        },
+        {
+          "filename": "/home/user/dumbfuzz/targets/cjson-current/harness.c",
+          "summary": {
+            "regions": { "covered": 20, "count": 25 },
+            "lines": { "covered": 30, "count": 35 },
+            "functions": { "covered": 5, "count": 6 }
+          }
+        }
+      ]
+    }
+  ]
+}

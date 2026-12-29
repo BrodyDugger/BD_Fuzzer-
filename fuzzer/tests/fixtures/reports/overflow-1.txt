@@ -1,0 +1,52 @@
+=================================================================
+==39540==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x796afc6e0018 at pc 0x58f866231652 bp 0x7ffc8c90bd30 sp 0x7ffc8c90b4f0
+WRITE of size 13 at 0x796afc6e0018 thread T0
+    #0 0x58f866231651 in __asan_memcpy (/home/user/dumbfuzz/targets/toy/toy-cov+0xd0651) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #1 0x58f866277c61 in parse /home/user/dumbfuzz/targets/toy/toy.c:25:13
+    #2 0x58f866277b6e in main /home/user/dumbfuzz/targets/toy/toy.c:41:5
+    #3 0x7d4afd436600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #4 0x7d4afd436717 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #5 0x58f86618e3b4 in _start (/home/user/dumbfuzz/targets/toy/toy-cov+0x2d3b4) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+
+0x796afc6e0018 is located 0 bytes after 8-byte region [0x796afc6e0010,0x796afc6e0018)
+allocated by thread T0 here:
+    #0 0x58f866233958 in malloc (/home/user/dumbfuzz/targets/toy/toy-cov+0xd2958) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #1 0x58f866277c23 in parse /home/user/dumbfuzz/targets/toy/toy.c:23:21
+    #2 0x58f866277b6e in main /home/user/dumbfuzz/targets/toy/toy.c:41:5
+    #3 0x7d4afd436600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #4 0x7d4afd436717 in __libc_start_main (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #5 0x58f86618e3b4 in _start (/home/user/dumbfuzz/targets/toy/toy-cov+0x2d3b4) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+
+SUMMARY: AddressSanitizer: heap-buffer-overflow (/home/user/dumbfuzz/targets/toy/toy-cov+0xd0651) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172) in __asan_memcpy
+Shadow bytes around the buggy address:
+  0x796afc6dfd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x796afc6dfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x796afc6dfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x796afc6dff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x796afc6dff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x796afc6e0000: fa fa 00[fa]fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796afc6e0080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796afc6e0100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796afc6e0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796afc6e0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796afc6e0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==39540==ABORTING

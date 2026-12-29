@@ -1,0 +1,6 @@
+| seed | runs | runs/s | edges | corpus | crashes |
+|---|---|---|---|---|---|
+| 1 | 174,609 | 582 | 299 / 816 | 64 | 0 |
+| 2 | 171,319 | 571 | 311 / 816 | 69 | 0 |
+
+2 seeds, ~346,000 inputs, 299–311 / 816 edges, 0 crashes (0 timeouts, 0 OOM).

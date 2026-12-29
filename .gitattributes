@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Brody Dugger
+# SPDX-License-Identifier: MIT
+
+# Normalize line endings to LF for text files. Shell scripts in particular
+# break under bash if checked out with CRLF (e.g. `set -euo pipefail\r` is
+# rejected as an invalid option name).
+* text=auto eol=lf

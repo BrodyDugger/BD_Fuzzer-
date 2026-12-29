@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Brody Dugger
+# SPDX-License-Identifier: MIT
+#
+# Licence information for files that cannot carry a comment header. Everything
+# else declares its licence in a header at the top of the file.
+version = 1
+
+[[annotations]]
+path = ["**/.gitkeep"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Brody Dugger"
+SPDX-License-Identifier = "MIT"
+
+# Third-party code, downloaded unmodified at build time: see targets/cjson/README.md.
+[[annotations]]
+path = "targets/cjson/vendor/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2009 Dave Gamble"
+SPDX-License-Identifier = "MIT"

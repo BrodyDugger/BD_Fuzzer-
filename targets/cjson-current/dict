@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Brody Dugger
+# SPDX-License-Identifier: MIT
+# JSON structural tokens and a few value shapes, for cJSON. AFL dict format.
+"{"
+"}"
+"["
+"]"
+":"
+","
+"\""
+"true"
+"false"
+"null"
+"0"
+"-1"
+"1e9"
+"1.5"
+"\"\""
+"\"a\""
+"\\u0041"

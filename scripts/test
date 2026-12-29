@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Stoney Jackson
+# SPDX-License-Identifier: MIT
+#
+# The one test command for this project. CI runs it on every push to main
+# (.github/workflows/test.yml); run it yourself as `scripts/test`.
+#
+# Runs each target's own checks and every cargo test, then ends with one
+# line: "All tests pass", or how many failed and which. Exits non-zero
+# whenever anything failed, so CI stays truthful.
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+failed=()
+
+if ! targets/toy/test.sh; then
+  failed+=("targets/toy/test.sh")
+fi
+
+if ! targets/cjson/test.sh; then
+  failed+=("targets/cjson/test.sh")
+fi
+
+if ! targets/ngiflib/test.sh; then
+  failed+=("targets/ngiflib/test.sh")
+fi
+
+if ! targets/ngiflib-current/test.sh; then
+  failed+=("targets/ngiflib-current/test.sh")
+fi
+
+if ! targets/cjson-current/test.sh; then
+  failed+=("targets/cjson-current/test.sh")
+fi
+
+# The campaign formatter: fast, no fuzzing — point --format at canned
+# summary.json fixtures and check the table it prints. (A real campaign is
+# slow and machine-variable, so it is never run here.)
+fixtures=scripts/testdata/campaign
+if ! diff -u "$fixtures/clean.expected" <(scripts/campaign --format "$fixtures/clean" 2>/dev/null); then
+  failed+=("scripts/campaign: clean fixture table")
+fi
+if ! scripts/campaign --format "$fixtures/crashes" 2>/dev/null | grep -q '2 crashes'; then
+  failed+=("scripts/campaign: crashes not surfaced in summary")
+fi
+if [ "$(scripts/campaign --format "$fixtures/partial" 2>/dev/null | grep -cE '^\| [0-9]')" -ne 2 ]; then
+  failed+=("scripts/campaign: partial fixture row count")
+fi
+
+# CAMPAIGN_DRY_RUN prints the per-seed commands without building or fuzzing, so
+# the CAMPAIGN_LIVE wiring is checkable fast: live wraps each seed in script(1)
+# with --live and still names the per-seed log; a plain run does neither.
+liveplan=$(CAMPAIGN_LIVE=1 CAMPAIGN_DRY_RUN=1 CAMPAIGN_OUT=OUT scripts/campaign cjson-current 2 60 2>/dev/null)
+if ! grep -q 'script -q -e -c' <<<"$liveplan"; then
+  failed+=("scripts/campaign: CAMPAIGN_LIVE does not wrap the seed in script(1)")
+fi
+if ! grep -q -- '--live' <<<"$liveplan"; then
+  failed+=("scripts/campaign: CAMPAIGN_LIVE does not pass --live")
+fi
+if ! grep -q 'OUT/s1.log' <<<"$liveplan"; then
+  failed+=("scripts/campaign: CAMPAIGN_LIVE drops the per-seed log")
+fi
+plan=$(CAMPAIGN_DRY_RUN=1 CAMPAIGN_OUT=OUT scripts/campaign cjson-current 2 60 2>/dev/null)
+if grep -q -- '--live' <<<"$plan"; then
+  failed+=("scripts/campaign: --live leaks into a non-live run")
+fi
+if ! grep -q 'OUT/s1.log 2>&1' <<<"$plan"; then
+  failed+=("scripts/campaign: plain run does not redirect the per-seed log")
+fi
+
+# scripts/benchmark: fast checks only (a live benchmark is slow + machine-
+# variable and never runs here). --parse-cov reads a canned llvm-cov export and
+# emits the vendored file's coverage row as TSV.
+bfix=scripts/testdata/benchmark
+if [ "$(scripts/benchmark --parse-cov "$bfix/export-sample.json" cJSON.c 2>/dev/null)" != "$(printf '900\t1950\t1000\t2263\t40\t113')" ]; then
+  failed+=("scripts/benchmark: --parse-cov row for cJSON.c")
+fi
+# --format turns canned per-trial rows into the comparison table (median + range).
+if ! diff -u "$bfix/run.expected" <(scripts/benchmark --format "$bfix/run" 2>/dev/null) >/dev/null; then
+  failed+=("scripts/benchmark: --format comparison table")
+fi
+# BENCH_DRY_RUN prints the per-(target,engine,trial) command plan without
+# building or fuzzing, so the even-footing wiring is checkable fast: every
+# engine runs from the shared samples and the shared dict.
+bplan=$(BENCH_DRY_RUN=1 BENCH_TRIALS=2 BENCH_OUT=OUT scripts/benchmark cjson-current 2>/dev/null)
+for needle in 'cjson-current-libfuzzer' 'cjson-current-afl' 'dumbfuzz --guided' \
+              '-dict=targets/cjson-current/dict' '-x targets/cjson-current/dict' \
+              '--dict targets/cjson-current/dict' 'targets/cjson-current/samples'; do
+  grep -qF -- "$needle" <<<"$bplan" || failed+=("scripts/benchmark: dry-run plan missing '$needle'")
+done
+# Even footing depends on a dict and seeds; a target lacking a dict must error.
+if BENCH_DRY_RUN=1 scripts/benchmark toy >/dev/null 2>&1; then
+  failed+=("scripts/benchmark: toy (no dict) should be rejected")
+fi
+# cov_row with no real inputs must return non-zero, never drop the libFuzzer-
+# based coverage binary into fuzz-forever mode (would hang the whole run).
+if timeout 10 scripts/benchmark --cov-row /nonexistent-bin cJSON.c "$(mktemp -u)" >/dev/null 2>&1; then
+  failed+=("scripts/benchmark: cov_row with no inputs should fail, not succeed/hang")
+fi
+
+# --no-fail-fast: run every test file even after one fails, so the list
+# below is complete.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+cargo test --manifest-path fuzzer/Cargo.toml --no-fail-fast 2>&1 | tee "$log"
+cargo_status=${PIPESTATUS[0]}
+
+# Each failed test, named by its file: "tests/guided.rs: crashes_are_triaged".
+while IFS= read -r name; do
+  failed+=("$name")
+done < <(awk '
+  /^ +Running /        { file = ($2 == "unittests") ? $3 : $2 }
+  /^test .* \.\.\. FAILED$/ { sub(/^test /, ""); sub(/ \.\.\. FAILED$/, ""); print file ": " $0 }
+' "$log")
+
+# cargo failed but no test did: it did not build, or a test binary crashed.
+if [ "$cargo_status" -ne 0 ] && ! grep -q '\.\.\. FAILED$' "$log"; then
+  failed+=("cargo test did not finish (build error?); see the output above")
+fi
+
+echo
+if [ ${#failed[@]} -eq 0 ]; then
+  echo "All tests pass"
+else
+  echo "${#failed[@]} failed:"
+  printf '  %s\n' "${failed[@]}"
+  exit 1
+fi

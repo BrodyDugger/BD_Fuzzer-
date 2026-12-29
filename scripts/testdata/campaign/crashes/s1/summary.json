@@ -1,0 +1,17 @@
+{
+  "bug_types": {"heap-buffer-overflow": 2},
+  "command": ["targets/cjson/cjson-cov"],
+  "corpus_len": 40,
+  "crashes": 2,
+  "edges_covered": 200,
+  "edges_total": 500,
+  "elapsed_secs": 60.0,
+  "execs": 50000,
+  "execs_per_sec": 833.0,
+  "first_crash": 1234,
+  "out_of_memory": 0,
+  "samples": {"dir": "targets/cjson/samples", "kept": 8, "run": 8},
+  "seed": 1,
+  "timeouts": 1,
+  "unique_crash_inputs": 2
+}

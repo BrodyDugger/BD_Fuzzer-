@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Stoney Jackson
+# SPDX-License-Identifier: MIT
+#
+# Runs scripts/test on every push to main and on every pull request, so the
+# repository page shows whether the tests pass, on a plain ubuntu-latest runner.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The runner has clang but not llvm-symbolizer, which the guided
+      # report uses to map coverage back to source lines (ISSUE-0008).
+      - name: Install llvm-symbolizer
+        run: sudo apt-get update && sudo apt-get install -y llvm
+      - run: scripts/test

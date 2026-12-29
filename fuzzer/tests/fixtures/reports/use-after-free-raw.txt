@@ -1,0 +1,59 @@
+=================================================================
+==36443==ERROR: AddressSanitizer: heap-use-after-free on address 0x75eadf4e0010 at pc 0x5ee46ce1be93 bp 0x7ffce3b014c0 sp 0x7ffce3b014b8
+WRITE of size 1 at 0x75eadf4e0010 thread T0
+    #0 0x5ee46ce1be92  (/home/user/dumbfuzz/targets/toy/toy-cov+0x116e92) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #1 0x5ee46ce1bb6e  (/home/user/dumbfuzz/targets/toy/toy-cov+0x116b6e) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #2 0x79cae02ca600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #3 0x79cae02ca717  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #4 0x5ee46cd323b4  (/home/user/dumbfuzz/targets/toy/toy-cov+0x2d3b4) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+
+0x75eadf4e0010 is located 0 bytes inside of 4-byte region [0x75eadf4e0010,0x75eadf4e0014)
+freed by thread T0 here:
+    #0 0x5ee46cdd76ba  (/home/user/dumbfuzz/targets/toy/toy-cov+0xd26ba) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #1 0x5ee46ce1be52  (/home/user/dumbfuzz/targets/toy/toy-cov+0x116e52) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #2 0x5ee46ce1bb6e  (/home/user/dumbfuzz/targets/toy/toy-cov+0x116b6e) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #3 0x79cae02ca600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #4 0x79cae02ca717  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #5 0x5ee46cd323b4  (/home/user/dumbfuzz/targets/toy/toy-cov+0x2d3b4) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+
+previously allocated by thread T0 here:
+    #0 0x5ee46cdd7958  (/home/user/dumbfuzz/targets/toy/toy-cov+0xd2958) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #1 0x5ee46ce1be45  (/home/user/dumbfuzz/targets/toy/toy-cov+0x116e45) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #2 0x5ee46ce1bb6e  (/home/user/dumbfuzz/targets/toy/toy-cov+0x116b6e) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+    #3 0x79cae02ca600  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a600) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #4 0x79cae02ca717  (/usr/lib/x86_64-linux-gnu/libc.so.6+0x2a717) (BuildId: 066527e430a32768d82741e00b81eebb1a872294)
+    #5 0x5ee46cd323b4  (/home/user/dumbfuzz/targets/toy/toy-cov+0x2d3b4) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172)
+
+SUMMARY: AddressSanitizer: heap-use-after-free (/home/user/dumbfuzz/targets/toy/toy-cov+0x116e92) (BuildId: d5ed6eb5f8c2f3d19f3a964a56819c0bb6904172) 
+Shadow bytes around the buggy address:
+  0x75eadf4dfd80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x75eadf4dfe00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x75eadf4dfe80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x75eadf4dff00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x75eadf4dff80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x75eadf4e0000: fa fa[fd]fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75eadf4e0080: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75eadf4e0100: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75eadf4e0180: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75eadf4e0200: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x75eadf4e0280: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==36443==ABORTING

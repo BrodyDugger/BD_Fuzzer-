@@ -1,0 +1,17 @@
+{
+  "bug_types": {},
+  "command": ["targets/cjson-current/cjson-current-cov"],
+  "corpus_len": 69,
+  "crashes": 0,
+  "edges_covered": 311,
+  "edges_total": 816,
+  "elapsed_secs": 300.0,
+  "execs": 171319,
+  "execs_per_sec": 571.0615202263314,
+  "first_crash": null,
+  "out_of_memory": 0,
+  "samples": {"dir": "targets/cjson-current/samples", "kept": 8, "run": 8},
+  "seed": 2,
+  "timeouts": 0,
+  "unique_crash_inputs": 0
+}

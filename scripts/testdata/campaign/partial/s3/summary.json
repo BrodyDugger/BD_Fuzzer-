@@ -1,0 +1,17 @@
+{
+  "bug_types": {},
+  "command": ["targets/toy/toy-cov"],
+  "corpus_len": 12,
+  "crashes": 0,
+  "edges_covered": 55,
+  "edges_total": 120,
+  "elapsed_secs": 5.0,
+  "execs": 9500,
+  "execs_per_sec": 1900.0,
+  "first_crash": null,
+  "out_of_memory": 0,
+  "samples": {"dir": "", "kept": 0, "run": 0},
+  "seed": 3,
+  "timeouts": 0,
+  "unique_crash_inputs": 0
+}

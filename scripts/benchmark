@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Brody Dugger
+# SPDX-License-Identifier: MIT
+#
+# Benchmark dumbfuzz against libFuzzer and AFL++ on the clean current targets,
+# on even footing: the SAME harness, pinned source, seed corpus, and token
+# dictionary for every engine. Coverage is measured by replaying each engine's
+# resulting corpus through ONE neutral llvm-cov build (the target's
+# *-cov-measure binary) — never each engine's self-reported number.
+#
+#   scripts/benchmark [target...]        # run, then print the comparison table
+#   scripts/benchmark --format <dir>     # re-print from an existing run dir
+#   scripts/benchmark --parse-cov <json> <lib>   # (internal/test) one cov row
+#
+# A real benchmark is slow (minutes per engine per trial) and machine-variable,
+# so it is never run by scripts/test. See
+# docs/specs/2026-12-28-fuzzer-benchmark-design.md.
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# parse_cov_export <export.json> <lib-basename>: from an `llvm-cov export
+# -summary-only` document, print the vendored library file's coverage as one
+# TSV line: regions_cov  regions_tot  lines_cov  lines_tot  funcs_cov funcs_tot.
+parse_cov_export() {
+  local json=$1 lib=$2
+  jq -r --arg lib "$lib" '
+    [ .data[0].files[] | select(.filename | endswith($lib)) ][0]
+    | [ .summary.regions.covered, .summary.regions.count,
+        .summary.lines.covered,   .summary.lines.count,
+        .summary.functions.covered, .summary.functions.count ]
+    | @tsv' "$json"
+}
+
+# cov_row <cov-binary> <lib-basename> <profdata-path> <input...>: replay every
+# input through the coverage binary (one process, so coverage is cumulative),
+# merge the profile, and print the TSV coverage row. A crashing input must not
+# sink the benchmark, so a non-zero replay exit is tolerated and whatever
+# profile was written is still merged.
+cov_row() {
+  local bin=$1 lib=$2 profdata=$3; shift 3
+  # Replay only real files. A libFuzzer-based binary given zero inputs, or a
+  # directory, drops into fuzz-forever mode — so an empty corpus or a stray
+  # glob must yield no row, never a hang.
+  local files=() f
+  for f in "$@"; do [ -f "$f" ] && files+=("$f"); done
+  [ ${#files[@]} -gt 0 ] || return 1
+  local raw="${profdata%.profdata}.profraw"
+  LLVM_PROFILE_FILE="$raw" ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 \
+    "$bin" "${files[@]}" >/dev/null 2>&1 || true
+  llvm-profdata merge -sparse "$raw" -o "$profdata" 2>/dev/null || return 1
+  llvm-cov export "$bin" -instr-profile="$profdata" -summary-only 2>/dev/null \
+    | parse_cov_export /dev/stdin "$lib"
+}
+
+# aggregate_rows <rows.tsv>: one line per engine (fixed order dumbfuzz,
+# libfuzzer, afl) as `engine regions_med regions_min regions_max regions_tot
+# lines_med funcs_med`. Median is the lower-middle of the sorted trial values.
+aggregate_rows() {
+  awk -F'\t' '
+    function median(a, n,   i, j, t) {
+      for (i = 2; i <= n; i++) { t = a[i]; j = i-1; while (j >= 1 && a[j] > t) { a[j+1] = a[j]; j-- } a[j+1] = t }
+      return a[int((n+1)/2)]
+    }
+    { eng=$1; c[eng]++; rc[eng,c[eng]]=$3; rtot[eng]=$4; lc[eng,c[eng]]=$5; fc[eng,c[eng]]=$7
+      if (rmin[eng]=="" || $3<rmin[eng]) rmin[eng]=$3
+      if (rmax[eng]=="" || $3>rmax[eng]) rmax[eng]=$3 }
+    END {
+      k = split("dumbfuzz libfuzzer afl", order, " ")
+      for (o = 1; o <= k; o++) {
+        eng = order[o]; n = c[eng]; if (n == "" || n == 0) continue
+        for (i = 1; i <= n; i++) { ra[i]=rc[eng,i]; la[i]=lc[eng,i]; fa[i]=fc[eng,i] }
+        printf "%s\t%d\t%d\t%d\t%d\t%d\t%d\n", eng, median(ra,n), rmin[eng], rmax[eng], rtot[eng], median(la,n), median(fa,n)
+      }
+    }' "$1"
+}
+
+# format_run <dir>: for each <dir>/<target>/rows.tsv, print a comparison table
+# (region median + [min–max], line and function medians) and a factual summary
+# line ranking engines by median region coverage. No pass/fail verdict.
+format_run() {
+  local dir=$1
+  shopt -s nullglob
+  local rowsfiles=("$dir"/*/rows.tsv)
+  shopt -u nullglob
+  if [ ${#rowsfiles[@]} -eq 0 ]; then
+    echo "benchmark: no */rows.tsv under $dir" >&2
+    return 1
+  fi
+  local first=1 rows target
+  for rows in "${rowsfiles[@]}"; do
+    target=$(basename "$(dirname "$rows")")
+    [ $first -eq 1 ] || echo
+    first=0
+    echo "## $target"
+    echo "| engine | regions (median [min–max] / total) | lines (median) | funcs (median) |"
+    echo "|---|---|---|---|"
+    local agg; agg=$(aggregate_rows "$rows")
+    local eng rmed rmin rmax rtot lmed fmed rfield
+    while IFS=$'\t' read -r eng rmed rmin rmax rtot lmed fmed; do
+      [ -n "$eng" ] || continue
+      if [ "$rmin" = "$rmax" ]; then rfield="$rmed / $rtot"; else rfield="$rmed [$rmin–$rmax] / $rtot"; fi
+      printf '| %s | %s | %s | %s |\n' "$eng" "$rfield" "$lmed" "$fmed"
+    done <<< "$agg"
+    echo
+    # Summary: engines by median regions, descending.
+    local ranked; ranked=$(printf '%s\n' "$agg" | sort -t$'\t' -k2,2nr)
+    local lead parts="" n=0
+    while IFS=$'\t' read -r eng rmed rmin rmax rtot lmed fmed; do
+      [ -n "$eng" ] || continue
+      n=$((n+1))
+      if [ $n -eq 1 ]; then lead="$eng leads with $rmed median regions"; else parts="$parts, then $eng $rmed"; fi
+    done <<< "$ranked"
+    echo "$target: ${lead}${parts}."
+  done
+}
+
+# corpus_dir <engine> <engdir>: where that engine leaves its corpus.
+corpus_dir() {
+  case "$1" in
+    dumbfuzz|libfuzzer) echo "$2/corpus" ;;
+    afl)                echo "$2/default/queue" ;;
+  esac
+}
+
+# run_or_print_engine <engine> <target> <trial> <engdir>: run one engine for one
+# trial from the shared seeds + dict, or — under BENCH_DRY_RUN — print the
+# command. libFuzzer grows its corpus in place (seeded from samples); AFL and
+# dumbfuzz write their own. Engine exit is tolerated (a crash must not sink the
+# sweep); coverage is measured afterwards by the neutral binary.
+run_or_print_engine() {
+  local engine=$1 t=$2 trial=$3 engdir=$4
+  local dict="targets/$t/dict" samples="targets/$t/samples" cmd=()
+  case "$engine" in
+    dumbfuzz)  cmd=("$df" --guided --samples "$samples" --dict "$dict" --seed "$trial" --duration "$duration" --out "$engdir" -- "targets/$t/$t-cov") ;;
+    libfuzzer) cmd=("targets/$t/$t-libfuzzer" "-dict=$dict" "-max_total_time=$duration" "-seed=$trial" "$engdir/corpus") ;;
+    afl)       cmd=(afl-fuzz -i "$samples" -o "$engdir" -x "$dict" -V "$duration" -- "targets/$t/$t-afl") ;;
+  esac
+  if [ -n "${BENCH_DRY_RUN:-}" ]; then
+    printf '[%s %s t%s] ' "$t" "$engine" "$trial"; printf '%q ' "${cmd[@]}"; printf '\n'
+    return 0
+  fi
+  case "$engine" in
+    libfuzzer) mkdir -p "$engdir/corpus"; cp "$samples"/* "$engdir/corpus/" 2>/dev/null || true
+               ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:symbolize=0 "${cmd[@]}" > "$engdir/engine.log" 2>&1 || true ;;
+    afl)       ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:symbolize=0 "${cmd[@]}" > "$engdir/engine.log" 2>&1 || true ;;
+    dumbfuzz)  "${cmd[@]}" > "$engdir/engine.log" 2>&1 || true ;;
+  esac
+}
+
+# --- argument dispatch -------------------------------------------------------
+if [ "${1:-}" = "--format" ]; then
+  [ -n "${2:-}" ] || { echo "usage: scripts/benchmark --format <dir>" >&2; exit 2; }
+  format_run "$2"
+  exit $?
+fi
+if [ "${1:-}" = "--parse-cov" ]; then
+  [ -n "${2:-}" ] && [ -n "${3:-}" ] || { echo "usage: scripts/benchmark --parse-cov <json> <lib>" >&2; exit 2; }
+  parse_cov_export "$2" "$3"
+  exit $?
+fi
+if [ "${1:-}" = "--cov-row" ]; then
+  shift
+  cov_row "$@"
+  exit $?
+fi
+
+# --- run path ----------------------------------------------------------------
+trials=${BENCH_TRIALS:-3}
+duration=${BENCH_DURATION:-300}
+targets=("$@")
+[ ${#targets[@]} -gt 0 ] || targets=(cjson-current ngiflib-current)
+df=fuzzer/target/release/dumbfuzz
+
+# Even footing needs the same seeds and the same dictionary for every engine.
+for t in "${targets[@]}"; do
+  [ -d "targets/$t" ]         || { echo "benchmark: no such target: targets/$t" >&2; exit 2; }
+  [ -d "targets/$t/samples" ] || { echo "benchmark: targets/$t has no samples/ (seeds) — cannot benchmark on even footing" >&2; exit 2; }
+  [ -f "targets/$t/dict" ]    || { echo "benchmark: targets/$t has no dict — every engine runs with the shared dictionary" >&2; exit 2; }
+done
+
+# Shared AFL env so an unattended container run does not stall on a prompt.
+export AFL_SKIP_CPUFREQ=1 AFL_NO_AFFINITY=1 AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1
+
+out=${BENCH_OUT:-$(mktemp -d)}
+
+# BENCH_DRY_RUN: print the plan and stop before building or fuzzing.
+if [ -n "${BENCH_DRY_RUN:-}" ]; then
+  for t in "${targets[@]}"; do
+    for trial in $(seq 1 "$trials"); do
+      for engine in dumbfuzz libfuzzer afl; do
+        run_or_print_engine "$engine" "$t" "$trial" "$out/$t/$engine/t$trial"
+      done
+    done
+  done
+  exit 0
+fi
+
+mkdir -p "$out"
+echo "benchmark: targets ${targets[*]}, $trials trials x ${duration}s each, out $out"
+echo "benchmark: building dumbfuzz (release)"
+cargo build --release --manifest-path fuzzer/Cargo.toml >/dev/null 2>&1
+
+for t in "${targets[@]}"; do
+  echo "benchmark: building $t binaries"
+  make -s -C "targets/$t" >/dev/null 2>&1
+  make -s -C "targets/$t" "$t-libfuzzer" "$t-afl" "$t-cov-measure" >/dev/null 2>&1
+  lib=$(basename "$(ls "targets/$t"/vendor/*.c | head -1)")
+  covbin="targets/$t/$t-cov-measure"
+  mkdir -p "$out/$t"
+  rows="$out/$t/rows.tsv"; : > "$rows"
+  for trial in $(seq 1 "$trials"); do
+    for engine in dumbfuzz libfuzzer afl; do
+      echo "benchmark: $t $engine trial $trial/$trials ..."
+      engdir="$out/$t/$engine/t$trial"; mkdir -p "$engdir"
+      run_or_print_engine "$engine" "$t" "$trial" "$engdir"
+      cdir=$(corpus_dir "$engine" "$engdir")
+      shopt -s nullglob
+      inputs=("targets/$t"/samples/* "$cdir"/*)   # seeds ∪ corpus; nullglob so an empty corpus is just the seeds
+      shopt -u nullglob
+      row=$(cov_row "$covbin" "$lib" "$engdir/cov.profdata" "${inputs[@]}")
+      printf '%s\t%s\t%s\n' "$engine" "$trial" "$row" >> "$rows"
+    done
+  done
+done
+
+echo
+format_run "$out"
+echo
+echo "run dir: $out"

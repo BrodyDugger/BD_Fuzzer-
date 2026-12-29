@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Brody Dugger
+# SPDX-License-Identifier: MIT
+#
+# Run a multi-seed guided campaign for a target and print the README Results
+# table plus one factual summary line. A convenience wrapper around dumbfuzz;
+# it does not judge the numbers (no regression/pass-fail), only tabulates them.
+#
+#   scripts/campaign <target> [seeds] [duration]   # run, then print the table
+#   scripts/campaign --format <dir>                # re-print from an existing run dir
+#
+# <target>   directory name under targets/ (e.g. cjson-current); the binary is
+#            targets/<target>/<target>-cov and seeds come from
+#            targets/<target>/samples/ when that dir exists.
+# seeds      how many seeds, run as 1..=seeds (default 5).
+# duration   seconds per seed (default 300).
+#
+# Run output goes to $CAMPAIGN_OUT, or a fresh mktemp dir whose path is printed
+# at the end (so any crashes stay inspectable). A real campaign is slow
+# (minutes per seed) and machine-variable, so it is never run by scripts/test.
+#
+# Environment knobs:
+#   CAMPAIGN_NO_DICT=1  skip the token dictionary (the A/B control arm).
+#   CAMPAIGN_LIVE=1     draw dumbfuzz's live coverage map while each seed runs
+#                       (via script(1), so the per-seed log is still captured).
+#   CAMPAIGN_DRY_RUN=1  print the per-seed command(s) and stop — no build, no
+#                       fuzzing; a preview, and what scripts/test checks.
+#   CAMPAIGN_OUT=<dir>  where run output goes (default: a fresh mktemp dir).
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# group 1234567 -> 1,234,567 (non-negative integers; locale-independent).
+group() {
+  local n=$1 out=
+  while [ ${#n} -gt 3 ]; do
+    out=",${n: -3}$out"
+    n=${n:0:${#n}-3}
+  done
+  printf '%s%s' "$n" "$out"
+}
+
+# format_run <dir>: print the Results table for every <dir>/s<N>/summary.json
+# (seeds ascending), a blank line, then the factual summary line.
+format_run() {
+  local dir=$1
+  shopt -s nullglob
+  local files=("$dir"/s*/summary.json)
+  shopt -u nullglob
+  if [ ${#files[@]} -eq 0 ]; then
+    echo "campaign: no s*/summary.json under $dir" >&2
+    return 1
+  fi
+
+  local sorted
+  sorted=$(for f in "${files[@]}"; do printf '%s\t%s\n' "$(jq -r .seed "$f")" "$f"; done | sort -n -k1,1)
+
+  local n=0 sum_execs=0 sum_crashes=0 sum_timeouts=0 sum_oom=0
+  local min_edges="" max_edges="" total_edges=""
+
+  printf '| seed | runs | runs/s | edges | corpus | crashes |\n'
+  printf '|---|---|---|---|---|---|\n'
+  local seed f execs eps ec et corpus crashes timeouts oom
+  while IFS=$'\t' read -r seed f; do
+    [ -n "$seed" ] || continue
+    IFS=$'\t' read -r execs eps ec et corpus crashes timeouts oom < <(
+      jq -r '[.execs,.execs_per_sec,.edges_covered,.edges_total,.corpus_len,.crashes,.timeouts,.out_of_memory]|@tsv' "$f"
+    )
+    printf '| %s | %s | %s | %s / %s | %s | %s |\n' \
+      "$seed" "$(group "$execs")" "$(printf '%.0f' "$eps")" "$ec" "$et" "$corpus" "$crashes"
+    n=$((n + 1))
+    sum_execs=$((sum_execs + execs))
+    sum_crashes=$((sum_crashes + crashes))
+    sum_timeouts=$((sum_timeouts + timeouts))
+    sum_oom=$((sum_oom + oom))
+    total_edges=$et
+    if [ -z "$min_edges" ] || [ "$ec" -lt "$min_edges" ]; then min_edges=$ec; fi
+    if [ -z "$max_edges" ] || [ "$ec" -gt "$max_edges" ]; then max_edges=$ec; fi
+  done <<< "$sorted"
+
+  local edges_field
+  if [ "$min_edges" = "$max_edges" ]; then
+    edges_field="$min_edges / $total_edges"
+  else
+    edges_field="$min_edges–$max_edges / $total_edges"
+  fi
+  local rounded_inputs=$(((sum_execs + 500) / 1000 * 1000))
+  printf '\n%s seeds, ~%s inputs, %s edges, %s crashes (%s timeouts, %s OOM).\n' \
+    "$n" "$(group "$rounded_inputs")" "$edges_field" "$sum_crashes" "$sum_timeouts" "$sum_oom"
+}
+
+# --- argument dispatch -------------------------------------------------------
+if [ "${1:-}" = "--format" ]; then
+  [ -n "${2:-}" ] || { echo "usage: scripts/campaign --format <dir>" >&2; exit 2; }
+  format_run "$2"
+  exit $?
+fi
+
+# --- run path ---------------------------------------------------------------
+target=${1:-}
+if [ -z "$target" ]; then
+  echo "usage: scripts/campaign <target> [seeds] [duration]" >&2
+  echo "       scripts/campaign --format <dir>" >&2
+  exit 2
+fi
+if [ ! -d "targets/$target" ]; then
+  echo "campaign: no such target: targets/$target" >&2
+  exit 2
+fi
+
+seeds=${2:-5}
+duration=${3:-300}
+bin="targets/$target/$target-cov"
+df=fuzzer/target/release/dumbfuzz
+
+sample_args=()
+if [ -d "targets/$target/samples" ]; then
+  sample_args=(--samples "targets/$target/samples")
+fi
+
+# The token dictionary turns on structure-aware mutation. Used when the
+# target ships one, unless CAMPAIGN_NO_DICT is set (the A/B control arm).
+dict_args=()
+if [ -f "targets/$target/dict" ] && [ -z "${CAMPAIGN_NO_DICT:-}" ]; then
+  dict_args=(--dict "targets/$target/dict")
+fi
+
+# CAMPAIGN_LIVE: draw dumbfuzz's live coverage map while a seed runs. The map
+# only renders to a real terminal, so each seed runs under script(1), which
+# gives dumbfuzz a pty (map shows) while still copying the stream — escape
+# codes and all — into the per-seed log.
+live_args=()
+if [ -n "${CAMPAIGN_LIVE:-}" ]; then
+  live_args=(--live)
+fi
+
+out=${CAMPAIGN_OUT:-$(mktemp -d)}
+
+# run_seed <n>: run one seed, or — under CAMPAIGN_DRY_RUN — just print the
+# command it would run. The live path wraps dumbfuzz in script(1) so the
+# coverage map renders while $out/s<n>.log still captures everything.
+run_seed() {
+  local s=$1 cmd_str
+  local cmd=("$df" --guided "${sample_args[@]}" "${dict_args[@]}" "${live_args[@]}" \
+    --seed "$s" --duration "$duration" --out "$out/s$s" -- "$bin")
+  printf -v cmd_str '%q ' "${cmd[@]}"
+  if [ -n "${CAMPAIGN_LIVE:-}" ]; then
+    if [ -n "${CAMPAIGN_DRY_RUN:-}" ]; then
+      printf 'script -q -e -c "%s" %s\n' "$cmd_str" "$out/s$s.log"
+    else
+      script -q -e -c "$cmd_str" "$out/s$s.log"
+    fi
+  else
+    if [ -n "${CAMPAIGN_DRY_RUN:-}" ]; then
+      printf '%s> %s 2>&1\n' "$cmd_str" "$out/s$s.log"
+    else
+      "${cmd[@]}" > "$out/s$s.log" 2>&1
+    fi
+  fi
+}
+
+# CAMPAIGN_DRY_RUN: print the per-seed command(s) and stop — no build, no
+# fuzzing. A preview, and what scripts/test checks the wiring against.
+if [ -n "${CAMPAIGN_DRY_RUN:-}" ]; then
+  for s in $(seq 1 "$seeds"); do run_seed "$s"; done
+  exit 0
+fi
+
+# Live needs script(1) for the pty. Without it, fall back to --live redirected
+# into the log, where dumbfuzz self-degrades to its once-a-second status line.
+if [ -n "${CAMPAIGN_LIVE:-}" ] && ! command -v script >/dev/null; then
+  echo "campaign: CAMPAIGN_LIVE needs script(1) (util-linux); logging status lines instead" >&2
+  CAMPAIGN_LIVE=
+fi
+
+mkdir -p "$out" # mktemp made its own, but a CAMPAIGN_OUT dir may not exist yet
+
+echo "campaign: building $target"
+make -s -C "targets/$target"
+if [ ! -x "$bin" ]; then
+  echo "campaign: $bin did not build" >&2
+  exit 1
+fi
+
+echo "campaign: building dumbfuzz (release)"
+cargo build --release --manifest-path fuzzer/Cargo.toml >/dev/null 2>&1
+
+echo "campaign: $target, seeds 1..$seeds, ${duration}s each, out $out${CAMPAIGN_NO_DICT:+ (no dict)}${CAMPAIGN_LIVE:+ (live)}"
+for s in $(seq 1 "$seeds"); do
+  echo "campaign: seed $s/$seeds ..."
+  run_seed "$s"
+done
+
+echo
+format_run "$out"
+echo
+echo "run dir: $out"
+bad=$(cat "$out"/s*/summary.json | jq -s 'map(.crashes + .timeouts + .out_of_memory) | add')
+if [ "${bad:-0}" -gt 0 ]; then
+  echo "campaign: NOTE — crashes/timeouts/OOM occurred; inspect $out/s*/crashes" >&2
+fi

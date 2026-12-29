@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 Brody Dugger
+# SPDX-License-Identifier: MIT
+
+# Secrets: keep keys here and only here. Document variables in the README.
+.env
+.env.*
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Build output: target binaries, the coverage runtime object, built C test
+# fixtures (their sources and Makefile are kept), cargo's target dir, and runs.
+targets/toy/toy
+targets/toy/toy-cov
+targets/toy/cov_runtime.o
+targets/cjson/cjson-cov
+targets/cjson/*.o
+targets/ngiflib/ngiflib-cov
+targets/ngiflib/*.o
+# ngiflib has no license, so its downloaded code is never committed.
+targets/ngiflib/vendor/
+targets/ngiflib-current/ngiflib-current-cov
+targets/ngiflib-current/*.o
+targets/ngiflib-current/vendor/
+targets/cjson-current/cjson-current-cov
+targets/cjson-current/*.o
+# Benchmark engine binaries (scripts/benchmark), built on demand, never committed.
+targets/cjson-current/cjson-current-libfuzzer
+targets/cjson-current/cjson-current-afl
+targets/cjson-current/cjson-current-cov-measure
+targets/ngiflib-current/ngiflib-current-libfuzzer
+targets/ngiflib-current/ngiflib-current-afl
+targets/ngiflib-current/ngiflib-current-cov-measure
+# Downloaded (not committed), like the other current targets.
+targets/cjson-current/vendor/
+fuzzer/tests/fixtures/c/*
+!fuzzer/tests/fixtures/c/*.c
+!fuzzer/tests/fixtures/c/Makefile
+fuzzer/target/
+out/
